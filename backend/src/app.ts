@@ -1,23 +1,18 @@
 
-import express, { Request, Response, NextFunction } from "express";
+import express, { Request, Response } from "express";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import prisma from "./config/prisma";
+import {
+  authenticateToken,
+  authorizeAdmin,
+  AuthRequest,
+} from "./middleware/auth.middleware";
+import eventRoutes from "./routes/event.routes";
 
 const app = express();
 
 app.use(express.json());
-
-// ======================================
-// TYPES
-// ======================================
-
-interface AuthRequest extends Request {
-  user?: {
-    userId: string;
-    role: "USER" | "ADMIN";
-  };
-}
 
 // ======================================
 // USER REGISTRATION
@@ -27,14 +22,12 @@ app.post("/api/auth/register", async (req: Request, res: Response) => {
   try {
     const { name, email, password } = req.body;
 
-    // Validate required fields
     if (!name || !email || !password) {
       return res.status(400).json({
         message: "Name, email and password are required",
       });
     }
 
-    // Validate email format
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
     if (typeof email !== "string" || !emailRegex.test(email)) {
@@ -43,14 +36,12 @@ app.post("/api/auth/register", async (req: Request, res: Response) => {
       });
     }
 
-    // Validate password length
     if (typeof password !== "string" || password.length < 8) {
       return res.status(400).json({
         message: "Password must be at least 8 characters long",
       });
     }
 
-    // Validate name
     if (typeof name !== "string" || !name.trim()) {
       return res.status(400).json({
         message: "Name must be a valid string",
@@ -59,7 +50,6 @@ app.post("/api/auth/register", async (req: Request, res: Response) => {
 
     const normalizedEmail = email.trim().toLowerCase();
 
-    // Check for existing user
     const existingUser = await prisma.user.findUnique({
       where: { email: normalizedEmail },
     });
@@ -70,10 +60,8 @@ app.post("/api/auth/register", async (req: Request, res: Response) => {
       });
     }
 
-    // Hash password
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    // Create user in database
     const user = await prisma.user.create({
       data: {
         name: name.trim(),
@@ -82,7 +70,6 @@ app.post("/api/auth/register", async (req: Request, res: Response) => {
       },
     });
 
-    // Generate JWT
     const secret = process.env.JWT_SECRET;
 
     if (!secret) {
@@ -125,7 +112,6 @@ app.post("/api/auth/login", async (req: Request, res: Response) => {
   try {
     const { email, password } = req.body;
 
-    // Validate required fields
     if (!email || !password) {
       return res.status(400).json({
         message: "Email and password are required",
@@ -138,7 +124,6 @@ app.post("/api/auth/login", async (req: Request, res: Response) => {
       });
     }
 
-    // Find user by email
     const user = await prisma.user.findUnique({
       where: {
         email: email.trim().toLowerCase(),
@@ -151,7 +136,6 @@ app.post("/api/auth/login", async (req: Request, res: Response) => {
       });
     }
 
-    // Compare password with stored hash
     const passwordMatches = await bcrypt.compare(
       password,
       user.password
@@ -163,7 +147,6 @@ app.post("/api/auth/login", async (req: Request, res: Response) => {
       });
     }
 
-    // Generate JWT
     const secret = process.env.JWT_SECRET;
 
     if (!secret) {
@@ -199,106 +182,6 @@ app.post("/api/auth/login", async (req: Request, res: Response) => {
 });
 
 // ======================================
-// JWT AUTHENTICATION MIDDLEWARE
-// ======================================
-
-const authenticateToken = async (
-  req: AuthRequest,
-  res: Response,
-  next: NextFunction
-) => {
-  try {
-    const authHeader = req.headers.authorization;
-
-    // Check authorization header
-    if (!authHeader || !authHeader.startsWith("Bearer ")) {
-      return res.status(401).json({
-        message: "Authentication token is required",
-      });
-    }
-
-    const token = authHeader.split(" ")[1];
-
-    if (!token) {
-      return res.status(401).json({
-        message: "Authentication token is required",
-      });
-    }
-
-    const secret = process.env.JWT_SECRET;
-
-    if (!secret) {
-      throw new Error("JWT_SECRET is not configured");
-    }
-
-    // Verify token
-    let decoded: jwt.JwtPayload;
-
-    try {
-      const verified = jwt.verify(token, secret);
-
-      if (
-        typeof verified === "string" ||
-        typeof verified.userId !== "string" ||
-        (verified.role !== "USER" && verified.role !== "ADMIN")
-      ) {
-        return res.status(401).json({
-          message: "Invalid or expired token",
-        });
-      }
-
-      decoded = verified;
-    } catch {
-      return res.status(401).json({
-        message: "Invalid or expired token",
-      });
-    }
-
-    // Confirm user still exists and role is current
-    const user = await prisma.user.findUnique({
-      where: { id: decoded.userId },
-    });
-
-    if (!user) {
-      return res.status(401).json({
-        message: "Invalid or expired token",
-      });
-    }
-
-    req.user = {
-      userId: user.id,
-      role: user.role,
-    };
-
-    next();
-  } catch (error) {
-    console.error("Authentication error:", error);
-
-    return res.status(500).json({
-      message: "Authentication failed",
-    });
-  }
-};
-
-// ======================================
-// ADMIN AUTHORIZATION MIDDLEWARE
-// ======================================
-
-const authorizeAdmin = (
-  req: AuthRequest,
-  res: Response,
-  next: NextFunction
-) => {
-  if (!req.user || req.user.role !== "ADMIN") {
-    return res.status(403).json({
-      message: "Admin access required",
-    });
-  }
-
-  next();
-};
-
-// ======================================
 // PROTECTED USER ROUTE
 // ======================================
 
@@ -328,5 +211,11 @@ app.get(
     });
   }
 );
+
+// ======================================
+// EVENT ROUTES
+// ======================================
+
+app.use("/api", eventRoutes);
 
 export default app;
