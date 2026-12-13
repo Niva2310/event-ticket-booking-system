@@ -3,12 +3,15 @@ import express, { Request, Response } from "express";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import prisma from "./config/prisma";
+
 import {
   authenticateToken,
   authorizeAdmin,
   AuthRequest,
 } from "./middleware/auth.middleware";
+
 import eventRoutes from "./routes/event.routes";
+import bookingRoutes from "./routes/booking.routes";
 
 const app = express();
 
@@ -217,5 +220,11 @@ app.get(
 // ======================================
 
 app.use("/api", eventRoutes);
+
+// ======================================
+// BOOKING ROUTES
+// ======================================
+
+app.use("/api", bookingRoutes);
 
 export default app;
